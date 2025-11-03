@@ -21,10 +21,11 @@ use embedded_graphics::{
 use esp_hal::{
     Async,
     clock::CpuClock,
+    dma::{DmaRxBuf, DmaTxBuf},
     gpio::{Level, Output, OutputConfig},
     spi::{
         Mode,
-        master::{Config, Spi},
+        master::{Config, Spi, SpiDmaBus},
     },
     time::Rate,
     timer::timg::TimerGroup,
@@ -114,6 +115,11 @@ async fn main(_spawner: Spawner) -> ! {
     let dc = peripherals.GPIO3; // DC
     let rst = peripherals.GPIO4; // RST
 
+    // Create DMA buffers for SPI
+    let (rx_buffer, rx_descriptors, tx_buffer, tx_descriptors) = esp_hal::dma_buffers!(4, 3 * 4096);
+    let dma_rx_buf = DmaRxBuf::new(rx_descriptors, rx_buffer).unwrap();
+    let dma_tx_buf = DmaTxBuf::new(tx_descriptors, tx_buffer).unwrap();
+
     let bus = Spi::new(
         peripherals.SPI2,
         Config::default()
@@ -123,11 +129,13 @@ async fn main(_spawner: Spawner) -> ! {
     .expect("Failed to construct SPI device")
     .with_sck(clk)
     .with_mosi(din)
+    .with_dma(peripherals.DMA_CH0)
+    .with_buffers(dma_rx_buf, dma_tx_buf)
     .into_async();
     let cs = Output::new(cs, Level::High, OutputConfig::default());
     let mut delay = Delay;
 
-    static SPI_BUS: StaticCell<Mutex<NoopRawMutex, Spi<'static, Async>>> = StaticCell::new();
+    static SPI_BUS: StaticCell<Mutex<NoopRawMutex, SpiDmaBus<'static, Async>>> = StaticCell::new();
     let spi_bus = Mutex::new(bus);
     let spi_bus = SPI_BUS.init(spi_bus);
     let spi_device = SpiDevice::new(spi_bus, cs);
