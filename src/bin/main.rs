@@ -10,7 +10,7 @@ use defmt::info;
 use embassy_embedded_hal::shared_bus::asynch::spi::SpiDevice;
 use embassy_executor::Spawner;
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
-use embassy_time::{Delay, Duration, Timer};
+use embassy_time::{Delay, Duration, Instant, Timer};
 use embedded_graphics::{
     Drawable,
     mono_font::{MonoTextStyleBuilder, ascii::FONT_10X20},
@@ -53,6 +53,49 @@ const FRAME_SIZE: usize = (WIDTH as usize) * (HEIGHT as usize) * PIXEL_SIZE;
 
 static FRAME_BUFFER: StaticCell<[u8; FRAME_SIZE]> = StaticCell::new();
 
+#[derive(Clone, Copy, defmt::Format)]
+enum Color {
+    Red,
+    Green,
+    Blue,
+    Yellow,
+    Cyan,
+    Magenta,
+    White,
+    Black,
+}
+
+impl Color {
+    fn get(index: usize) -> Self {
+        match index % 8 {
+            0 => Color::Red,
+            1 => Color::Green,
+            2 => Color::Blue,
+            3 => Color::Yellow,
+            4 => Color::Cyan,
+            5 => Color::Magenta,
+            6 => Color::White,
+            7 => Color::Black,
+            _ => unreachable!(),
+        }
+    }
+}
+
+impl From<Color> for Rgb565 {
+    fn from(color: Color) -> Self {
+        match color {
+            Color::Red => Rgb565::RED,
+            Color::Green => Rgb565::GREEN,
+            Color::Blue => Rgb565::BLUE,
+            Color::Yellow => Rgb565::YELLOW,
+            Color::Cyan => Rgb565::CYAN,
+            Color::Magenta => Rgb565::MAGENTA,
+            Color::White => Rgb565::WHITE,
+            Color::Black => Rgb565::BLACK,
+        }
+    }
+}
+
 #[esp_rtos::main]
 async fn main(_spawner: Spawner) -> ! {
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
@@ -74,7 +117,7 @@ async fn main(_spawner: Spawner) -> ! {
     let bus = Spi::new(
         peripherals.SPI2,
         Config::default()
-            .with_frequency(Rate::from_mhz(20))
+            .with_frequency(Rate::from_mhz(40))
             .with_mode(Mode::_0),
     )
     .expect("Failed to construct SPI device")
@@ -88,7 +131,6 @@ async fn main(_spawner: Spawner) -> ! {
     let spi_bus = Mutex::new(bus);
     let spi_bus = SPI_BUS.init(spi_bus);
     let spi_device = SpiDevice::new(spi_bus, cs);
-    // let spi = ExclusiveDevice::new(bus, cs, delay).unwrap();
 
     info!("SPI initialized!");
 
@@ -123,7 +165,7 @@ async fn main(_spawner: Spawner) -> ! {
         .await
         .unwrap();
 
-    Timer::after(Duration::from_secs(2)).await;
+    Timer::after(Duration::from_secs(1)).await;
 
     {
         let mut raw_fb =
@@ -135,7 +177,7 @@ async fn main(_spawner: Spawner) -> ! {
         .await
         .unwrap();
 
-    Timer::after(Duration::from_secs(2)).await;
+    Timer::after(Duration::from_secs(1)).await;
 
     {
         let mut raw_fb =
@@ -163,7 +205,7 @@ async fn main(_spawner: Spawner) -> ! {
         .await
         .unwrap();
 
-    Timer::after(Duration::from_secs(2)).await;
+    Timer::after(Duration::from_secs(1)).await;
 
     {
         let mut raw_fb =
@@ -175,7 +217,7 @@ async fn main(_spawner: Spawner) -> ! {
         .await
         .unwrap();
 
-    Timer::after(Duration::from_secs(5)).await;
+    Timer::after(Duration::from_secs(1)).await;
 
     {
         let mut raw_fb =
@@ -189,7 +231,40 @@ async fn main(_spawner: Spawner) -> ! {
 
     info!("Done");
 
+    let mut n = 0usize;
+
     loop {
+        let color = Color::get(n);
+        n += 1;
+
+        {
+            let start = Instant::now();
+            let mut raw_fb = RawFrameBuf::<Rgb565, _>::new(
+                frame_buffer.as_mut_slice(),
+                WIDTH.into(),
+                HEIGHT.into(),
+            );
+            raw_fb.clear(color.into()).unwrap();
+            let duration = Instant::now() - start;
+            info!(
+                "Filled frame buffer filled with {} in {} ms",
+                color,
+                duration.as_millis()
+            );
+        }
+        {
+            let start = Instant::now();
+            display
+                .show_raw_data(0, 0, WIDTH, HEIGHT, frame_buffer)
+                .await
+                .unwrap();
+            let duration = Instant::now() - start;
+            info!(
+                "Displayed frame buffer with color {} in {} ms",
+                color,
+                duration.as_millis()
+            );
+        }
         Timer::after(Duration::from_secs(1)).await;
     }
 }
