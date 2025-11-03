@@ -7,7 +7,10 @@
 )]
 
 use defmt::info;
+use embassy_embedded_hal::shared_bus::asynch::spi::SpiDevice;
 use embassy_executor::Spawner;
+use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
+use embassy_time::{Delay, Duration, Timer};
 use embedded_graphics::{
     Drawable,
     mono_font::{MonoTextStyleBuilder, ascii::FONT_10X20},
@@ -15,21 +18,25 @@ use embedded_graphics::{
     prelude::*,
     text::{Alignment, Baseline, Text, TextStyleBuilder},
 };
-use embedded_hal_bus::spi::ExclusiveDevice;
 use esp_hal::{
+    Async,
     clock::CpuClock,
-    delay::Delay,
     gpio::{Level, Output, OutputConfig},
-    spi::master::{Config, Spi},
+    spi::{
+        Mode,
+        master::{Config, Spi},
+    },
     time::Rate,
     timer::timg::TimerGroup,
 };
-use mipidsi::{
+use lcd_async::{
     Builder, TestImage,
     interface::SpiInterface,
     models::ST7789,
     options::{ColorInversion, Orientation, Rotation},
+    raw_framebuf::RawFrameBuf,
 };
+use static_cell::StaticCell;
 use {esp_backtrace as _, esp_println as _};
 
 // This creates a default app-descriptor required by the esp-idf bootloader.
@@ -37,8 +44,14 @@ use {esp_backtrace as _, esp_println as _};
 esp_bootloader_esp_idf::esp_app_desc!();
 
 // Display
-const W: i32 = 240;
-const H: i32 = 320;
+const DISPLAY_WIDTH: u16 = 170;
+const DISPLAY_HEIGHT: u16 = 320;
+const WIDTH: u16 = DISPLAY_HEIGHT;
+const HEIGHT: u16 = DISPLAY_WIDTH;
+const PIXEL_SIZE: usize = 2; // RGB565 = 2 bytes per pixel
+const FRAME_SIZE: usize = (WIDTH as usize) * (HEIGHT as usize) * PIXEL_SIZE;
+
+static FRAME_BUFFER: StaticCell<[u8; FRAME_SIZE]> = StaticCell::new();
 
 #[esp_rtos::main]
 async fn main(_spawner: Spawner) -> ! {
@@ -60,69 +73,123 @@ async fn main(_spawner: Spawner) -> ! {
 
     let bus = Spi::new(
         peripherals.SPI2,
-        Config::default().with_frequency(Rate::from_mhz(40)),
+        Config::default()
+            .with_frequency(Rate::from_mhz(20))
+            .with_mode(Mode::_0),
     )
     .expect("Failed to construct SPI device")
     .with_sck(clk)
-    .with_mosi(din);
+    .with_mosi(din)
+    .into_async();
     let cs = Output::new(cs, Level::High, OutputConfig::default());
-    let mut delay = Delay::default();
-    let spi = ExclusiveDevice::new(bus, cs, delay).unwrap();
+    let mut delay = Delay;
+
+    static SPI_BUS: StaticCell<Mutex<NoopRawMutex, Spi<'static, Async>>> = StaticCell::new();
+    let spi_bus = Mutex::new(bus);
+    let spi_bus = SPI_BUS.init(spi_bus);
+    let spi_device = SpiDevice::new(spi_bus, cs);
+    // let spi = ExclusiveDevice::new(bus, cs, delay).unwrap();
 
     info!("SPI initialized!");
 
-    let mut buffer = [0_u8; 4096];
     let dc = Output::new(dc, Level::Low, OutputConfig::default());
     let rst = Output::new(rst, Level::Low, OutputConfig::default());
-    let di = SpiInterface::new(spi, dc, &mut buffer);
+    let di = SpiInterface::new(spi_device, dc);
 
     let mut display = Builder::new(ST7789, di)
         .reset_pin(rst)
-        .display_size(W as u16, H as u16)
+        .display_size(DISPLAY_WIDTH, DISPLAY_HEIGHT)
         .invert_colors(ColorInversion::Inverted)
         .orientation(Orientation::new().rotate(Rotation::Deg90))
+        .display_offset(35, 0)
         .init(&mut delay)
+        .await
         .expect("Failed to init display");
 
     info!("Display initialized!");
 
-    display.clear(Rgb565::RED).unwrap();
+    let frame_buffer = FRAME_BUFFER.init_with(|| [0; FRAME_SIZE]);
 
-    delay.delay_millis(1_000);
+    info!("Frame buffer initialized!");
 
-    display.clear(Rgb565::BLACK).unwrap();
+    {
+        let mut raw_fb =
+            RawFrameBuf::<Rgb565, _>::new(frame_buffer.as_mut_slice(), WIDTH.into(), HEIGHT.into());
 
-    delay.delay_millis(1_000);
+        raw_fb.clear(Rgb565::RED).unwrap();
+    }
+    display
+        .show_raw_data(0, 0, WIDTH, HEIGHT, frame_buffer)
+        .await
+        .unwrap();
 
-    let character_style = MonoTextStyleBuilder::new()
-        .font(&FONT_10X20)
-        .text_color(Rgb565::GREEN)
-        .reset_background_color()
-        .build();
-    let text_style = TextStyleBuilder::new()
-        .alignment(Alignment::Center)
-        .baseline(Baseline::Middle)
-        .build();
-    Text::with_text_style(
-        "Hello World",
-        Point::new(H / 2, W / 2),
-        character_style,
-        text_style,
-    )
-    .draw(&mut display)
-    .unwrap();
+    Timer::after(Duration::from_secs(2)).await;
 
-    delay.delay_millis(1_000);
+    {
+        let mut raw_fb =
+            RawFrameBuf::<Rgb565, _>::new(frame_buffer.as_mut_slice(), WIDTH.into(), HEIGHT.into());
+        raw_fb.clear(Rgb565::BLACK).unwrap();
+    }
+    display
+        .show_raw_data(0, 0, WIDTH, HEIGHT, frame_buffer)
+        .await
+        .unwrap();
 
-    TestImage::new().draw(&mut display).unwrap();
+    Timer::after(Duration::from_secs(2)).await;
 
-    delay.delay_millis(5_000);
+    {
+        let mut raw_fb =
+            RawFrameBuf::<Rgb565, _>::new(frame_buffer.as_mut_slice(), WIDTH.into(), HEIGHT.into());
+        let character_style = MonoTextStyleBuilder::new()
+            .font(&FONT_10X20)
+            .text_color(Rgb565::GREEN)
+            .reset_background_color()
+            .build();
+        let text_style = TextStyleBuilder::new()
+            .alignment(Alignment::Center)
+            .baseline(Baseline::Middle)
+            .build();
+        Text::with_text_style(
+            "Hello World",
+            Point::new((WIDTH / 2).into(), (HEIGHT / 2).into()),
+            character_style,
+            text_style,
+        )
+        .draw(&mut raw_fb)
+        .unwrap();
+    }
+    display
+        .show_raw_data(0, 0, WIDTH, HEIGHT, frame_buffer)
+        .await
+        .unwrap();
 
-    display.clear(Rgb565::BLACK).unwrap();
+    Timer::after(Duration::from_secs(2)).await;
+
+    {
+        let mut raw_fb =
+            RawFrameBuf::<Rgb565, _>::new(frame_buffer.as_mut_slice(), WIDTH.into(), HEIGHT.into());
+        TestImage::new().draw(&mut raw_fb).unwrap();
+    }
+    display
+        .show_raw_data(0, 0, WIDTH, HEIGHT, frame_buffer)
+        .await
+        .unwrap();
+
+    Timer::after(Duration::from_secs(5)).await;
+
+    {
+        let mut raw_fb =
+            RawFrameBuf::<Rgb565, _>::new(frame_buffer.as_mut_slice(), WIDTH.into(), HEIGHT.into());
+        raw_fb.clear(Rgb565::BLACK).unwrap();
+    }
+    display
+        .show_raw_data(0, 0, WIDTH, HEIGHT, frame_buffer)
+        .await
+        .unwrap();
 
     info!("Done");
 
     loop {
-        delay.delay_millis(1_000);
+        Timer::after(Duration::from_secs(1)).await;
     }
 }
