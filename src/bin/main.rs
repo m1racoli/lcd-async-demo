@@ -7,6 +7,7 @@
 )]
 
 use defmt::info;
+use embassy_executor::Spawner;
 use embedded_graphics::{
     Drawable,
     mono_font::{MonoTextStyleBuilder, ascii::FONT_10X20},
@@ -19,9 +20,9 @@ use esp_hal::{
     clock::CpuClock,
     delay::Delay,
     gpio::{Level, Output, OutputConfig},
-    main,
     spi::master::{Config, Spi},
     time::Rate,
+    timer::timg::TimerGroup,
 };
 use mipidsi::{
     Builder, TestImage,
@@ -39,12 +40,17 @@ esp_bootloader_esp_idf::esp_app_desc!();
 const W: i32 = 240;
 const H: i32 = 320;
 
-#[main]
-fn main() -> ! {
-    // generator version: 1.0.0
-
+#[esp_rtos::main]
+async fn main(_spawner: Spawner) -> ! {
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
     let peripherals = esp_hal::init(config);
+
+    let timg0 = TimerGroup::new(peripherals.TIMG0);
+    let sw_interrupt =
+        esp_hal::interrupt::software::SoftwareInterruptControl::new(peripherals.SW_INTERRUPT);
+    esp_rtos::start(timg0.timer0, sw_interrupt.software_interrupt0);
+
+    info!("Embassy initialized!");
 
     let din = peripherals.GPIO0; // DIN
     let clk = peripherals.GPIO1; // CLK

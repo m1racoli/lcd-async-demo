@@ -11,6 +11,8 @@ path = "./src/bin/main.rs"
 [dependencies]
 critical-section = "1.2.0"
 defmt = "1.0.1"
+embassy-executor = { version = "0.9.1", features = ["defmt"] }
+embassy-time = { version = "0.5.0", features = ["defmt"] }
 embedded-graphics = "0.8.1"
 embedded-hal-bus = "0.3.0"
 esp-backtrace = { version = "0.18.1", features = [
@@ -21,6 +23,7 @@ esp-backtrace = { version = "0.18.1", features = [
 esp-bootloader-esp-idf = { version = "0.4.0", features = ["defmt", "esp32h2"] }
 esp-hal = { version = "1.0.0", features = ["defmt", "esp32h2", "unstable"] }
 esp-println = { version = "0.16.1", features = ["defmt-espflash", "esp32h2"] }
+esp-rtos = { version = "0.2.0", features = ["defmt", "embassy", "esp32h2"] }
 mipidsi = "0.9.0"
 
 [profile.dev]
