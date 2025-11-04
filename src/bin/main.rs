@@ -11,7 +11,7 @@ use display_demo::conway::Universe;
 use embassy_embedded_hal::shared_bus::asynch::spi::SpiDevice;
 use embassy_executor::Spawner;
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
-use embassy_time::{Delay, Instant};
+use embassy_time::Delay;
 use embedded_graphics::{pixelcolor::Rgb565, prelude::*};
 use esp_hal::{
     Async,
@@ -139,7 +139,6 @@ async fn main(_spawner: Spawner) -> ! {
         .unwrap();
 
     loop {
-        let start = Instant::now();
         universe.tick();
         universe
             .draw(&mut RawFrameBuf::<Rgb565, _>::new(
@@ -152,7 +151,5 @@ async fn main(_spawner: Spawner) -> ! {
             .show_raw_data(0, 0, WIDTH, HEIGHT, frame_buffer)
             .await
             .unwrap();
-        let elapsed = Instant::now() - start;
-        info!("Iteration took {} us", elapsed.as_micros());
     }
 }

@@ -1,8 +1,13 @@
+use core::fmt::Write;
+
 use embedded_graphics::{
+    mono_font::{MonoTextStyle, MonoTextStyleBuilder},
     pixelcolor::Rgb565,
-    prelude::{DrawTarget, RgbColor},
+    prelude::*,
+    text::{Text, TextStyle, TextStyleBuilder},
 };
 use esp_hal::rng::Rng;
+use heapless::String;
 use static_cell::StaticCell;
 
 const WIDTH: usize = 320;
@@ -17,8 +22,11 @@ enum Cell {
 }
 
 pub struct Universe {
+    generation: usize,
     current: &'static mut [Cell],
     next: &'static mut [Cell],
+    character_style: MonoTextStyle<'static, Rgb565>,
+    text_style: TextStyle,
 }
 
 impl Universe {
@@ -37,9 +45,22 @@ impl Universe {
             };
         }
 
+        let character_style = MonoTextStyleBuilder::new()
+            .font(&embedded_graphics::mono_font::ascii::FONT_6X10)
+            .text_color(Rgb565::WHITE)
+            .background_color(Rgb565::BLACK)
+            .build();
+
+        let text_style = TextStyleBuilder::new()
+            .baseline(embedded_graphics::text::Baseline::Top)
+            .build();
+
         Universe {
+            generation: 0,
             current: cells_0,
             next: cells_1,
+            character_style,
+            text_style,
         }
     }
 
@@ -85,6 +106,7 @@ impl Universe {
 
         // current is next now
         core::mem::swap(&mut self.current, &mut self.next);
+        self.generation += 1;
     }
 
     pub fn draw<D>(&self, target: &mut D) -> Result<(), D::Error>
@@ -97,6 +119,19 @@ impl Universe {
                 Cell::Alive => Rgb565::WHITE,
                 Cell::Dead => Rgb565::BLACK,
             }),
+        )?;
+
+        let mut text = String::<64>::new();
+        write!(&mut text, "Generation: {}", self.generation).unwrap();
+
+        Text::with_text_style(
+            &text,
+            Point::new(5, 5),
+            self.character_style,
+            self.text_style,
         )
+        .draw(target)?;
+
+        Ok(())
     }
 }

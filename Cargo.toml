@@ -25,6 +25,7 @@ esp-bootloader-esp-idf = { version = "0.4.0", features = ["defmt", "esp32h2"] }
 esp-hal = { version = "1.0.0", features = ["defmt", "esp32h2", "unstable"] }
 esp-println = { version = "0.16.1", features = ["defmt-espflash", "esp32h2"] }
 esp-rtos = { version = "0.2.0", features = ["defmt", "embassy", "esp32h2"] }
+heapless = "0.9.1"
 lcd-async = "0.1.1"
 static_cell = "2.1.1"
 
