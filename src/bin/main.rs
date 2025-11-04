@@ -7,17 +7,12 @@
 )]
 
 use defmt::info;
+use display_demo::conway::Universe;
 use embassy_embedded_hal::shared_bus::asynch::spi::SpiDevice;
 use embassy_executor::Spawner;
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
-use embassy_time::{Delay, Duration, Instant, Timer};
-use embedded_graphics::{
-    Drawable,
-    mono_font::{MonoTextStyleBuilder, ascii::FONT_10X20},
-    pixelcolor::Rgb565,
-    prelude::*,
-    text::{Alignment, Baseline, Text, TextStyleBuilder},
-};
+use embassy_time::{Delay, Instant};
+use embedded_graphics::{pixelcolor::Rgb565, prelude::*};
 use esp_hal::{
     Async,
     clock::CpuClock,
@@ -31,7 +26,7 @@ use esp_hal::{
     timer::timg::TimerGroup,
 };
 use lcd_async::{
-    Builder, TestImage,
+    Builder,
     interface::SpiInterface,
     models::ST7789,
     options::{ColorInversion, Orientation, Rotation},
@@ -53,49 +48,6 @@ const PIXEL_SIZE: usize = 2; // RGB565 = 2 bytes per pixel
 const FRAME_SIZE: usize = (WIDTH as usize) * (HEIGHT as usize) * PIXEL_SIZE;
 
 static FRAME_BUFFER: StaticCell<[u8; FRAME_SIZE]> = StaticCell::new();
-
-#[derive(Clone, Copy, defmt::Format)]
-enum Color {
-    Red,
-    Green,
-    Blue,
-    Yellow,
-    Cyan,
-    Magenta,
-    White,
-    Black,
-}
-
-impl Color {
-    fn get(index: usize) -> Self {
-        match index % 8 {
-            0 => Color::Red,
-            1 => Color::Green,
-            2 => Color::Blue,
-            3 => Color::Yellow,
-            4 => Color::Cyan,
-            5 => Color::Magenta,
-            6 => Color::White,
-            7 => Color::Black,
-            _ => unreachable!(),
-        }
-    }
-}
-
-impl From<Color> for Rgb565 {
-    fn from(color: Color) -> Self {
-        match color {
-            Color::Red => Rgb565::RED,
-            Color::Green => Rgb565::GREEN,
-            Color::Blue => Rgb565::BLUE,
-            Color::Yellow => Rgb565::YELLOW,
-            Color::Cyan => Rgb565::CYAN,
-            Color::Magenta => Rgb565::MAGENTA,
-            Color::White => Rgb565::WHITE,
-            Color::Black => Rgb565::BLACK,
-        }
-    }
-}
 
 #[esp_rtos::main]
 async fn main(_spawner: Spawner) -> ! {
@@ -166,18 +118,6 @@ async fn main(_spawner: Spawner) -> ! {
         let mut raw_fb =
             RawFrameBuf::<Rgb565, _>::new(frame_buffer.as_mut_slice(), WIDTH.into(), HEIGHT.into());
 
-        raw_fb.clear(Rgb565::RED).unwrap();
-    }
-    display
-        .show_raw_data(0, 0, WIDTH, HEIGHT, frame_buffer)
-        .await
-        .unwrap();
-
-    Timer::after(Duration::from_secs(1)).await;
-
-    {
-        let mut raw_fb =
-            RawFrameBuf::<Rgb565, _>::new(frame_buffer.as_mut_slice(), WIDTH.into(), HEIGHT.into());
         raw_fb.clear(Rgb565::BLACK).unwrap();
     }
     display
@@ -185,94 +125,34 @@ async fn main(_spawner: Spawner) -> ! {
         .await
         .unwrap();
 
-    Timer::after(Duration::from_secs(1)).await;
-
-    {
-        let mut raw_fb =
-            RawFrameBuf::<Rgb565, _>::new(frame_buffer.as_mut_slice(), WIDTH.into(), HEIGHT.into());
-        let character_style = MonoTextStyleBuilder::new()
-            .font(&FONT_10X20)
-            .text_color(Rgb565::GREEN)
-            .reset_background_color()
-            .build();
-        let text_style = TextStyleBuilder::new()
-            .alignment(Alignment::Center)
-            .baseline(Baseline::Middle)
-            .build();
-        Text::with_text_style(
-            "Hello World",
-            Point::new((WIDTH / 2).into(), (HEIGHT / 2).into()),
-            character_style,
-            text_style,
-        )
-        .draw(&mut raw_fb)
+    let mut universe = Universe::init();
+    universe
+        .draw(&mut RawFrameBuf::<Rgb565, _>::new(
+            frame_buffer.as_mut_slice(),
+            WIDTH.into(),
+            HEIGHT.into(),
+        ))
         .unwrap();
-    }
     display
         .show_raw_data(0, 0, WIDTH, HEIGHT, frame_buffer)
         .await
         .unwrap();
-
-    Timer::after(Duration::from_secs(1)).await;
-
-    {
-        let mut raw_fb =
-            RawFrameBuf::<Rgb565, _>::new(frame_buffer.as_mut_slice(), WIDTH.into(), HEIGHT.into());
-        TestImage::new().draw(&mut raw_fb).unwrap();
-    }
-    display
-        .show_raw_data(0, 0, WIDTH, HEIGHT, frame_buffer)
-        .await
-        .unwrap();
-
-    Timer::after(Duration::from_secs(1)).await;
-
-    {
-        let mut raw_fb =
-            RawFrameBuf::<Rgb565, _>::new(frame_buffer.as_mut_slice(), WIDTH.into(), HEIGHT.into());
-        raw_fb.clear(Rgb565::BLACK).unwrap();
-    }
-    display
-        .show_raw_data(0, 0, WIDTH, HEIGHT, frame_buffer)
-        .await
-        .unwrap();
-
-    info!("Done");
-
-    let mut n = 0usize;
 
     loop {
-        let color = Color::get(n);
-        n += 1;
-
-        {
-            let start = Instant::now();
-            let mut raw_fb = RawFrameBuf::<Rgb565, _>::new(
+        let start = Instant::now();
+        universe.tick();
+        universe
+            .draw(&mut RawFrameBuf::<Rgb565, _>::new(
                 frame_buffer.as_mut_slice(),
                 WIDTH.into(),
                 HEIGHT.into(),
-            );
-            raw_fb.clear(color.into()).unwrap();
-            let duration = Instant::now() - start;
-            info!(
-                "Filled frame buffer filled with {} in {} ms",
-                color,
-                duration.as_millis()
-            );
-        }
-        {
-            let start = Instant::now();
-            display
-                .show_raw_data(0, 0, WIDTH, HEIGHT, frame_buffer)
-                .await
-                .unwrap();
-            let duration = Instant::now() - start;
-            info!(
-                "Displayed frame buffer with color {} in {} ms",
-                color,
-                duration.as_millis()
-            );
-        }
-        Timer::after(Duration::from_secs(1)).await;
+            ))
+            .unwrap();
+        display
+            .show_raw_data(0, 0, WIDTH, HEIGHT, frame_buffer)
+            .await
+            .unwrap();
+        let elapsed = Instant::now() - start;
+        info!("Iteration took {} us", elapsed.as_micros());
     }
 }
