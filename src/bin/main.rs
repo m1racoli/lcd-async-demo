@@ -7,7 +7,6 @@
 )]
 
 use defmt::info;
-use display_demo::conway::Universe;
 use embassy_embedded_hal::shared_bus::asynch::spi::SpiDevice;
 use embassy_executor::Spawner;
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
@@ -32,6 +31,7 @@ use lcd_async::{
     options::{ColorInversion, Orientation, Rotation},
     raw_framebuf::RawFrameBuf,
 };
+use lcd_async_demo::conway::Universe;
 use static_cell::StaticCell;
 use {esp_backtrace as _, esp_println as _};
 

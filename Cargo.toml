@@ -1,11 +1,11 @@
 [package]
 edition = "2024"
-name = "display-demo"
+name = "lcd-async-demo"
 rust-version = "1.88"
 version = "0.1.0"
 
 [[bin]]
-name = "display-demo"
+name = "lcd-async-demo"
 path = "./src/bin/main.rs"
 
 [dependencies]

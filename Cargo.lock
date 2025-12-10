@@ -211,27 +211,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "display-demo"
-version = "0.1.0"
-dependencies = [
- "critical-section",
- "defmt 1.0.1",
- "embassy-embedded-hal",
- "embassy-executor",
- "embassy-sync 0.7.2",
- "embassy-time",
- "embedded-graphics",
- "esp-backtrace",
- "esp-bootloader-esp-idf",
- "esp-hal",
- "esp-println",
- "esp-rtos",
- "heapless 0.9.1",
- "lcd-async",
- "static_cell",
-]
-
-[[package]]
 name = "document-features"
 version = "0.2.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -971,6 +950,27 @@ dependencies = [
  "embedded-graphics-core",
  "embedded-hal 1.0.0",
  "embedded-hal-async",
+]
+
+[[package]]
+name = "lcd-async-demo"
+version = "0.1.0"
+dependencies = [
+ "critical-section",
+ "defmt 1.0.1",
+ "embassy-embedded-hal",
+ "embassy-executor",
+ "embassy-sync 0.7.2",
+ "embassy-time",
+ "embedded-graphics",
+ "esp-backtrace",
+ "esp-bootloader-esp-idf",
+ "esp-hal",
+ "esp-println",
+ "esp-rtos",
+ "heapless 0.9.1",
+ "lcd-async",
+ "static_cell",
 ]
 
 [[package]]
