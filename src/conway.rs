@@ -23,6 +23,7 @@ pub struct Universe {
     character_style: MonoTextStyle<'static, Rgb565>,
     text_style: TextStyle,
     palette: &'static [Rgb565; 256],
+    rng: Rng,
 }
 
 impl Universe {
@@ -56,6 +57,7 @@ impl Universe {
             character_style,
             text_style,
             palette,
+            rng,
         }
     }
 
@@ -96,6 +98,7 @@ impl Universe {
                     (n, 2) | (n, 3) if n > 0 => n + 1,
                     (n, x) if n > 0 && x > 3 => 0,
                     (0, 3) => 1,
+                    (0, _) if self.rng.random().is_multiple_of(10000) => 1,
                     (otherwise, _) => otherwise,
                 };
 
